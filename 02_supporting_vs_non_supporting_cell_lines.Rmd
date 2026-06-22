@@ -1,0 +1,536 @@
+---
+title: "Comparison of different cell lines support to long-term growth of *T. Pallidum*"
+output: 
+  html_document:
+    toc: true
+date: "2026-06-22"
+---
+
+
+## Setup
+Load all required packages and define colour palettes and labels used throughout the analysis.
+```{r}
+# Packages ------------------------------------------------------------
+
+library(tidyverse)
+library(here)
+library(ggplot2)
+library(rstatix)
+library(ggsignif)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+library(MetBrewer)
+library(lme4)
+library(ggtext)
+library(janitor)
+library(stringr)
+library(ggtext)
+
+# Colour palettes -----------------------------------------------------
+
+# Supporting cell lines --------------------------------------------
+
+supporting_palette <- c("Sf1Ep"  = "#0400ff", "CAL_39" = "#fe0200", "HEPG2"  = "#02c201")
+
+supporting_cb_palette <- c( "Sf1Ep"  = "#0072B2", "CAL_39" = "#C62828", "HEPG2"  = "#009E73")
+
+# Non-supporting cell lines ----------------------------------------
+
+non_supporting_palette <- c("HEK_293" = "#ae06e0","JEG_3" = "#fe8100","JAR"= "#93bef3","SW954"= "#95651e",
+  "NC"= "#5c559a")
+
+non_supporting_cb_palette <- c("HEK_293" = "#CC79A7","JEG3" = "#E69F00","JAR" ="#56B4E9","SW954"="#8C564B", "NC" = "#5B3F8C")
+
+all_cb_palette <- c(supporting_cb_palette,non_supporting_cb_palette)
+
+# Cell line labels ----------------------------------------------------
+
+cell_labels <- c(
+  "PC (Sf1Ep)" = "Sf1Ep (PC)",
+  "NC (no cell line)" = "No cell line (NC)",
+  "HEPG2" = "HepG2",
+  "CAL_39" = "CAL-39",
+  "SW954" = "SW954",
+  "JAR" = "JAR",
+  "JEG_3" = "JEG-3",
+  "HEK_293" = "HEK-293")
+
+```
+
+
+## Data import
+Load supporting and non-supporting cell line datasets and standardise column names.
+```{r}
+
+supporting_lines<- read.csv(here("Data/supporting_cell_lines.csv"))
+supporting_lines<- clean_names(supporting_lines)
+
+
+
+non_supporting_lines<- read.csv(here("Data/non_supporting_cell_lines.csv"))
+non_supporting_lines<- clean_names(non_supporting_lines)
+
+```
+
+## Supporting cell lines: data preparation
+Reshape supporting cell line data from wide to long format, classify attached/floating fractions, and compute total and relative *T. pallidum* abundance.
+```{r}
+supporting_lines_long <- supporting_lines %>%
+  pivot_longer(cols = starts_with("day_"),   
+    names_to = "day",        
+    values_to = "cell_count")  
+
+supporting_lines_long_m <- supporting_lines_long %>% mutate(type = case_when(str_detect(cell_line, "attached") ~ "attached",
+    str_detect(cell_line, "floating") ~ "floating")) %>% mutate(cell_line = case_when(str_detect(cell_line, "Sf1Ep") ~ "Sf1Ep",
+          str_detect(cell_line, "CAL_39") ~ "CAL_39",
+          str_detect(cell_line, "HEPG2") ~ "HEPG2"), day = str_remove(day, "day_"))
+
+supporting_lines_long_m <- supporting_lines_long_m %>%
+  group_by(cell_line, replicate, day) %>%
+  mutate(
+    total_count = sum(cell_count, na.rm = TRUE),
+    percent = cell_count / total_count * 100) %>%
+  ungroup()
+
+supp_cell_line_anova <- supporting_lines_long_m %>%
+group_by(cell_line, day, replicate) %>%
+summarise(
+total_tp = sum(cell_count),
+.groups = "drop")
+
+```
+
+
+## Non-supporting cell lines: data preparation
+Reshape non-supporting cell line data from wide to long format, classify attached/floating fractions, and compute total and relative *T. pallidum* abundance.
+```{r}
+non_supporting_lines_long <- non_supporting_lines %>%
+  pivot_longer(cols = starts_with("day_"),   
+    names_to = "day",         
+    values_to = "cell_count")  
+
+non_supporting_lines_long_m <- non_supporting_lines_long %>% mutate(type = case_when(str_detect(cell_line, "attached") ~ "attached",
+    str_detect(cell_line, "floating") ~ "floating")) %>% mutate(cell_line = case_when(str_detect(cell_line, "HEK_293") ~ "HEK_293",
+          str_detect(cell_line, "SW954") ~ "SW954",
+          str_detect(cell_line, "JEG3") ~ "JEG3",
+          str_detect(cell_line, "JAR") ~ "JAR"),  day = str_remove(day, "day_"))
+
+
+non_supporting_lines_long_m <- non_supporting_lines_long_m %>%
+  group_by(cell_line, replicate, day) %>%
+  mutate(total_count = sum(cell_count, na.rm = TRUE),
+    percent = cell_count / total_count * 100) %>%
+  ungroup()
+ 
+non_supp_cell_line_anova <- non_supporting_lines_long_m %>%
+  group_by(cell_line, day, replicate) %>%
+  summarise(
+    total_tp = sum(cell_count),
+    .groups = "drop")
+
+```
+
+
+
+# Supporting cell line summary statistics
+Calculate mean *T. pallidum * abundance, attached/floating fractions, and scaled total abundance across supporting cell lines.
+
+```{r}
+supporting_daily_avg <- supporting_lines_long_m %>%
+  group_by(cell_line, day) %>%
+  summarise(mean_cell_count = mean(cell_count, na.rm = TRUE),
+    se = sd(cell_count, na.rm = TRUE) / sqrt(sum(!is.na(cell_count))),
+    .groups = "drop") 
+
+
+supporting_daily_avg<- supporting_daily_avg %>% mutate(type = case_when(str_detect(cell_line, "attached") ~ "attached",
+    str_detect(cell_line, "floating") ~ "floating")) %>% mutate(cell_line = case_when(str_detect(cell_line, "Sf1Ep") ~ "Sf1Ep",
+          str_detect(cell_line, "CAL_39") ~ "CAL_39",
+          str_detect(cell_line, "HEPG2") ~ "HEPG2"))
+
+
+supporting_tp_day_type <- supporting_daily_avg  %>%
+  group_by(cell_line, day, type) %>%
+  summarise(
+    tp_count = sum(mean_cell_count, na.rm = TRUE),
+    .groups = "drop")
+
+
+supporting_tp_percent <- supporting_tp_day_type %>%
+  group_by(cell_line, day) %>%
+  mutate(percent = tp_count / sum(tp_count, na.rm = TRUE) * 100) %>%
+  ungroup()
+
+supporting_tp_attached<- supporting_tp_percent %>% filter(type == "attached")
+
+supporting_tp_total <- supporting_tp_percent %>%
+  group_by(cell_line, day) %>%
+  summarise(total_tp = sum(tp_count, na.rm = TRUE),
+    se = sd(tp_count, na.rm = TRUE) / sqrt(sum(!is.na(tp_count))),
+    .groups = "drop")
+
+
+supporting_tp_total <- supporting_tp_total %>%
+  group_by(cell_line) %>%
+  mutate(total_scaled = total_tp / max(total_tp, na.rm = TRUE) * 100) %>%
+  ungroup()
+
+```
+
+
+# Non-supporting cell line summary statistics
+Calculate mean *T. pallidum* abundance, attached/floating fractions, and scaled total abundance across non-supporting cell lines.
+
+```{r}
+non_supporting_daily_avg <- non_supporting_lines_long %>%
+  group_by(cell_line, day) %>%
+  summarise(
+    mean_cell_count = mean(cell_count, na.rm = TRUE),
+    se = sd(cell_count, na.rm = TRUE) / sqrt(sum(!is.na(cell_count))),
+    .groups = "drop") %>%
+mutate(day = factor(day, levels = c("day_1", "day_2", "day_3", "day_4", "day_5", "day_6", "day_7", "day_8", "day_9", "day_10")))
+
+
+non_supporting_daily_avg<- non_supporting_daily_avg %>%
+  mutate(type = case_when(str_detect(cell_line, "attached") ~ "attached",
+                          str_detect(cell_line, "floating") ~ "floating")) %>%
+  mutate(cell_line = case_when(str_detect(cell_line, "HEK_293") ~ "HEK_293",
+                               str_detect(cell_line, "SW954") ~ "SW954",
+                               str_detect(cell_line, "JEG3") ~ "JEG3",
+                               str_detect(cell_line, "JAR") ~ "JAR"))
+
+
+non_supporting_tp_day_type <- non_supporting_daily_avg %>%
+  group_by(cell_line, day, type) %>%
+  summarise(
+    tp_count = sum(mean_cell_count, na.rm = TRUE),
+    .groups = "drop")
+
+
+non_supporting_tp_percent <- non_supporting_tp_day_type %>%
+  group_by(cell_line, day) %>%
+  mutate(percent = tp_count / sum(tp_count, na.rm = TRUE) * 100) %>%
+  ungroup()
+
+non_supporting_tp_attached<- non_supporting_tp_percent %>% filter(type == "attached")
+
+non_supporting_tp_total <- non_supporting_tp_percent %>%
+  group_by(cell_line, day) %>%
+  summarise(total_tp = sum(tp_count, na.rm = TRUE),
+    se = sd(tp_count, na.rm = TRUE) / sqrt(sum(!is.na(tp_count))),
+    .groups = "drop")
+
+
+non_supporting_tp_total <- non_supporting_tp_total %>%
+  group_by(cell_line) %>%
+  mutate(total_scaled = total_tp / max(total_tp, na.rm = TRUE) * 100) %>%
+  ungroup()
+```
+
+
+# Supporting cell lines: growth dynamics
+Visualise log10-transformed *T. pallidum* growth over time with error bars.
+
+```{r}
+supporting_lines_long_m$cell_line <- factor(supporting_lines_long_m$cell_line,
+                                levels = c("Sf1Ep", "CAL_39", "HEPG2"))
+
+supporting_summary <- supporting_lines_long_m %>%
+  group_by(cell_line, day) %>%
+  summarise(mean_total = mean(total_count, na.rm = TRUE),
+    se = sd(total_count, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop")
+
+supporting_summary <- supporting_summary %>%
+  mutate(day = factor(day, levels = as.character(0:10)))
+
+
+  supporting_lines_plot<- ggplot(
+    supporting_summary,
+    aes(x = day, y = log10(mean_total), color = cell_line, group = cell_line)) +
+    geom_line(size = 1) +
+    geom_point(size = 2) +
+    geom_errorbar(aes(ymin = log10(mean_total - se), ymax = log10(mean_total + se)), width = 0.05) +
+    labs(x = "Day", y = expression(log[10](~ italic("T. pallidum") ~ "cells")), color = "Cell line") +
+    theme_minimal() +
+    scale_color_manual(values = supporting_cb_palette,
+      labels = c("Sf1Ep" = "Sf1Ep (PC)",
+        "CAL_39" = "CAL-39",
+        "HEPG2" = "HepG2")) +
+    theme(axis.text.x = element_text(angle =0, vjust = 0.5, hjust = 0.5))+ theme_classic(base_size = 22) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 20),
+    legend.text  = element_text(size = 20))+
+    scale_y_continuous(limits = c(6, 7.85))+ theme(legend.position = c(0.85, 0.3))
+
+
+supporting_lines_plot
+
+max_y <- max(log10(supporting_summary$mean_total + supporting_summary$se), na.rm = TRUE)
+max_y
+
+min_y <- min(log10(supporting_summary$mean_total + supporting_summary$se), na.rm = TRUE)
+min_y
+
+```
+# Non-supporting cell lines: growth dynamics
+Visualise log10-transformed *T. pallidum* growth over time with error bars.
+
+```{r}
+non_supporting_lines_long_m$cell_line <- factor(non_supporting_lines_long_m$cell_line,
+                                levels = c("SW954", "JAR", "JEG3", "HEK_293"))
+
+non_supporting_summary <- non_supporting_lines_long_m %>%
+  group_by(cell_line, day) %>%
+  summarise(mean_total = mean(total_count, na.rm = TRUE),
+    se = sd(total_count, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop")
+
+non_supporting_summary <- non_supporting_summary %>%
+  mutate(day = factor(day, levels = as.character(0:7)))
+
+
+
+
+non_supporting_lines_plot<- ggplot(non_supporting_summary,aes(x = day, y = log10(mean_total), color = cell_line, group = cell_line)) +  geom_line(size = 1) +  geom_point(size = 2) +
+  geom_errorbar(aes(ymin = log10(mean_total - se),
+      ymax = log10(mean_total + se)), width = 0.05) +
+  labs(x = "Day",   y = expression(log[10](~ italic("T. pallidum") ~ "cells")),  color = "Cell line") +
+  theme_minimal() +
+  scale_color_manual(
+  values = non_supporting_cb_palette,
+  labels = c("HEK-293", "JEG3", "JAR", "Sf1Ep", "NC"))+ 
+theme_classic(base_size = 22) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 20),
+    legend.text  = element_text(size = 20))+
+  theme(axis.text.x = element_text(angle =0, vjust = 0.5, hjust = 0.5))+
+  scale_y_continuous(limits = c(6, 7.85))+ theme(legend.position = c(0.8, 0.7))
+
+non_supporting_lines_plot
+ 
+
+```
+# Supporting cell lines: attached vs floating fractions
+Compare the proportion of attached and floating *T. pallidum* over time.
+
+```{r}
+
+supporting_lines_long_m<- supporting_lines_long_m %>% filter(day != 0)
+
+supporting_lines_long_m <- supporting_lines_long_m %>%
+  mutate(day = factor(day, levels = as.character(1:10)))
+
+supporting_lines_long_m <- supporting_lines_long_m %>%
+  mutate(group = paste(cell_line, type, sep = "_"))
+
+
+supporting_lines_long_m <- supporting_lines_long_m %>%
+  mutate(fill_color = case_when(type == "attached" ~ cell_line,
+      type == "floating" ~ paste0(cell_line, "_light")))
+
+fill_colors<- c( "gray35", "gray80")
+
+supporting_plot<- ggplot(supporting_lines_long_m,
+  aes(x = day, y = percent, fill = type)) +
+  geom_boxplot(position = position_dodge(width = 0.8),
+    width = 0.7) +
+  geom_jitter(aes(color = type),
+    position = position_dodge(width = 0.8)) +
+  facet_wrap(~cell_line, nrow = 3,
+  labeller = labeller(cell_line = c("Sf1Ep" = "Sf1Ep (PC)",
+                                      "CAL_39" = "CAL-39",
+                                      "HEPG2" = "HepG2"))) +
+  scale_fill_manual(values = fill_colors, guide = "none") +
+  scale_color_manual( values = fill_colors,
+    name = expression(italic("T. pallidum")~"fraction"),
+    labels = c("Attached", "Floating")) +
+  labs(x = "Day", y = expression(italic("T. pallidum")~"fraction (%)")) +
+  theme_classic(base_size = 22) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 20),
+    legend.text  = element_text(size = 20)) +
+  theme(strip.background = element_rect(color = "black", fill = "white"),
+    strip.text = element_text(),
+    legend.position = "none")
+
+
+supporting_plot
+```
+
+
+
+# Non-supporting cell lines: attached vs floating fractions
+Compare the proportion of attached and floating *T. pallidum* over time.
+```{r}
+non_supporting_lines_long_m<- non_supporting_lines_long_m %>% filter(day != 0)
+
+non_supporting_lines_long_m <- non_supporting_lines_long_m %>%
+  mutate(day = factor(day, levels = as.character(1:7)))
+
+non_supporting_lines_long_m <- non_supporting_lines_long_m %>%
+  mutate(group = paste(cell_line, type, sep = "_"))
+
+non_supporting_lines_long_m <- non_supporting_lines_long_m %>%
+  mutate(fill_color = case_when(
+    type == "attached" ~ cell_line,
+    type == "floating" ~ paste0(cell_line, "_light")))
+
+
+fill_colors <- c( "gray35", "gray80")
+
+# Plot
+non_supporting_plot <- ggplot(non_supporting_lines_long_m,
+  aes(x = day, y = percent, fill = type)) +
+  geom_boxplot(position = position_dodge(width = 0.8),
+               width = 0.7) +
+  geom_jitter(aes(color = type),
+              position = position_dodge(width = 0.8)) +
+  facet_wrap(~cell_line, nrow = 4,
+    labeller = labeller(cell_line = c("SW954" = "SW954",
+                                      "JAR" = "JAR",
+                                      "JEG3" = "JEG3",
+                                      "HEK_293" = "HEK-293"))) +
+  scale_fill_manual(values = fill_colors, guide = "none") +
+  scale_color_manual(values = fill_colors,
+                     name = expression(italic("T. pallidum")~"fraction"),
+                     labels = c("Attached", "Floating")) +
+  labs(x = "Day", y = expression(italic("T. pallidum")~"fraction (%)")) +
+  scale_y_continuous(limits = c(0, 100))+
+  theme_classic(base_size = 22) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 20),
+    legend.text  = element_text(size = 20))+
+  theme(strip.background = element_rect(color = "black", fill = "white"),
+        strip.text = element_text(),
+        legend.position = "bottom")
+
+# Show plot
+non_supporting_plot
+
+```
+
+# Figure assembly - Figure 2
+Combine all supporting and non-supporting plots into a multi-panel figure for final output.
+
+```{r}
+
+base_theme <- theme_classic(base_size = 22) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 20),
+    legend.text  = element_text(size = 20))
+
+supporting_plot <- supporting_plot + base_theme 
+supporting_lines_plot<- supporting_lines_plot + base_theme 
+non_supporting_lines_plot<- non_supporting_lines_plot +base_theme
+non_supporting_plot<- non_supporting_plot +base_theme
+
+figure_2_combined <- 
+  (supporting_lines_plot + non_supporting_lines_plot) /
+  (supporting_plot + non_supporting_plot) +
+  plot_layout(heights = c(1, 2)) +
+  plot_annotation(tag_levels = "A") 
+
+figure_2_combined
+
+# ggsave("Figures/figure_2_final_CB.svg", plot = figure_2_combined, width = 16, height = 20, dpi= 300)
+# 
+# ggsave(filename = "Figures/figure_2_final_CB.png",
+#   plot = figure_2_combined,
+#   width = 16,      # adjust width
+#   height = 20,     # adjust height
+#   dpi = 300)
+
+```
+
+
+
+# Supporting cell lines: statistical analysis
+ANOVA of *T. pallidum* abundance across cell lines and time.
+```{r}
+
+supp_anova2 <- aov(total_tp ~ cell_line *day, data = supp_cell_line_anova)
+supp_anova_summary<- summary(supp_anova2)
+
+supp_anova_summary
+
+```
+
+
+# Non-supporting cell lines: statistical analysis
+ANOVA of *T. pallidum* abundance across cell lines.
+```{r}
+
+non_supp_anova2 <- aov(total_tp ~ cell_line * day, data = non_supp_cell_line_anova)
+non_supp_anova_summary<- summary(non_supp_anova2)
+
+non_supp_anova_summary
+
+
+```
+
+
+
+# Statistical analysis: mixed-effects model of *T. pallidum* growth
+To assess differences in *T. pallidum* abundance across cell lines over time, a linear mixed-effects model (LMM) was fitted with cell line, day, and their interaction as fixed effects, and replicate included as a random intercept to account for repeated measurements.
+
+Post-hoc pairwise comparisons between cell lines were performed at each time point using estimated marginal means (EMMs) with Tukey adjustment for multiple testing.
+This approach allows evaluation of both overall differences between cell lines and time-dependent divergence in bacterial abundance while accounting for biological replicate variability.
+
+```{r}
+library(lme4)
+library(emmeans)
+library(dplyr)
+library(tibble)
+library(broom.mixed)
+
+run_lmm <- function(data) {
+  lmer(total_tp ~ cell_line * day + (1 | replicate), data = data)}
+
+# Fit models
+lmm_supp <- run_lmm(supp_cell_line_anova)
+lmm_nonsupp <- run_lmm(non_supp_cell_line_anova)
+
+summary(lmm_supp)
+summary(lmm_nonsupp)
+
+
+tidy_supp <- broom.mixed::tidy(lmm_supp, effects = "fixed")
+tidy_nonsupp <- broom.mixed::tidy(lmm_nonsupp, effects = "fixed")
+
+
+
+tidy_supp
+tidy_nonsupp
+
+
+
+emm_supp <- emmeans(lmm_supp, ~ cell_line | day)
+
+pairwise_supp <- pairs(emm_supp, adjust = "tukey")
+
+
+pairwise_df <- as.data.frame(pairwise_supp) %>%
+  rename(
+    Difference = estimate,
+    SE = SE,
+    DF = df,
+    t_ratio = t.ratio,
+    P_adjusted = p.value
+  )
+
+knitr::kable(pairwise_df, digits = 3)
+```
+
+

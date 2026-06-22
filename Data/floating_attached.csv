@@ -1,0 +1,8 @@
+cell_line,supporting,fraction,day_1,day_2,day_3,day_5,day_7
+HEK-293,no,floating,0.696,0.680,0.756,0.500,0.863
+SW954,no,floating,0.715,0.432,0.400,0.398,0.272
+JAR,no,floating,0.600,0.642,0.500,0.302,0.338
+JEG-3,no,floating,0.678,0.696,0.513,0.481,0.351
+Sf1Ep,yes,floating,0.371,0.189,0.176,0.341,0.295
+CAL-39,yes,floating,0.515,0.414,0.429,0.366,0.315
+HEPG2,yes,floating,0.346,0.181,0.139,0.064,0.095

@@ -1,0 +1,398 @@
+---
+title: "Analysis of Treponema pallidum growth, motility, and yield across mammalian cell lines."
+output: 
+  html_document:
+    toc: true
+date: "2026-06-22"
+---
+
+## Setup
+Load all required packages and define colour palettes and labels used throughout the analysis.
+```{r}
+# Packages ------------------------------------------------------------
+
+library(tidyverse)
+library(here)
+library(ggplot2)
+library(rstatix)
+library(ggsignif)
+library(patchwork)
+
+# Colour palettes -----------------------------------------------------
+
+palette <- c(
+  "#0400ff",
+  "#fe0200",
+  "#02c201",
+  "#ae06e0",
+  "#fe8100",
+  "#93bef3",
+  "#95651e",
+  "#5c559a"
+)
+
+colour_blind_palette <- c(
+  "#0072B2",
+  "#C62828",
+  "#009E73",
+  "#CC79A7",
+  "#E69F00",
+  "#56B4E9",
+  "#8C564B",
+  "#5B3F8C"
+)
+
+# Cell line labels ----------------------------------------------------
+
+cell_labels <- c(
+  "PC (Sf1Ep)" = "Sf1Ep (PC)",
+  "NC (no cell line)" = "No cell line (NC)",
+  "HEPG2" = "HepG2",
+  "CAL_39" = "CAL-39",
+  "SW954" = "SW954",
+  "JAR" = "JAR",
+  "JEG_3" = "JEG-3",
+  "HEK_293" = "HEK-293"
+)
+
+```
+
+
+## Weekly growth analysis
+Load weekly growth measurements used to assess *T. pallidum* growth across cell lines.
+Convert replicate measurements from wide format to long format for statistical analysis and plotting. The inoculum is added as day 1 (passage 0).
+
+```{r}
+
+weekly_growth <- read.csv(here("Data", "Weekly_growth_data_clean.csv"))
+
+weekly_growth_long <- weekly_growth %>%
+    pivot_longer(
+    cols = -c(cell_line, inoculum),
+    names_to = c("day", "rep"),
+    names_pattern = "day_(\\d+)_rep(\\d+)",
+    values_to = "value") %>%
+  mutate(day = as.factor(day),
+         rep = as.factor(rep)) %>%
+  bind_rows(
+    weekly_growth %>%
+      select(cell_line, inoculum) %>%
+      mutate(day = "1",
+             rep = "1",
+             value = inoculum) %>%
+      select(cell_line, day, rep, value)) %>%
+  mutate(day = factor(day, levels = c("1", "7", "14", "21", "28")))
+
+```
+
+### Two-way ANOVA
+Assess whether T. pallidum cell numbers differ between cell lines, across time points, and whether there is an interaction between these factors.
+
+```{r}
+
+anova2 <- aov(value ~ cell_line * day,
+  data = weekly_growth_long)
+
+anova_summary <- summary(anova2)
+
+anova_summary
+
+```
+### TukeyHSD post-hoc test - Supplementary figure 2
+Identify which cell lines differ significantly following a significant ANOVA result.
+The code also converts Tukey HSD results into a matrix format suitable for visualisation.
+A heatmap is used to visualise pairwise adjusted p-values between cell lines and highlight statistically significant differences.
+
+```{r}
+# Tukey post-hoc for cell_line
+Tuk_res<- TukeyHSD(anova2, "cell_line")
+
+Tuk_res_summary<- Tuk_res$cell_line
+
+#write.csv(Tuk_res_summary, here("Output/Tukey_results_weekly_growth_cell_line.csv"))
+
+Tuk_res_summary<- as.data.frame(Tuk_res_summary)
+```
+
+
+```{r}
+# Add a column for comparison
+Tukey_res_summary <- Tuk_res_summary %>%
+  mutate(comparison = rownames(Tuk_res_summary)) %>%
+  separate(comparison, into = c("Cell_line_1", "Cell_line_2"), sep = "-")
+
+# Create a matrix of p-values
+p_matrix <- Tukey_res_summary %>%
+  select(Cell_line_1, Cell_line_2, `p adj`) %>%
+  pivot_wider(names_from = Cell_line_2, values_from = `p adj`)
+
+# Convert to matrix
+p_matrix_mat <- as.matrix(p_matrix[,-1])
+rownames(p_matrix_mat) <- p_matrix$Cell_line_1
+p_matrix_mat
+
+# Add a column for comparison
+Tukey_res_summary <- Tuk_res_summary %>% select(!c(diff, lwr, upr)) %>%
+  mutate(comparison = rownames(Tuk_res_summary)) %>%
+  separate(comparison, into = c("Cell_line_1", "Cell_line_2"), sep = "-") %>%
+  rename(p_value = `p adj`)
+
+# Get all cell lines
+all_levels <- unique(c(Tukey_res_summary$Cell_line_1, Tukey_res_summary$Cell_line_2))
+
+# Create full 8x8 table
+p_matrix_full <- Tukey_res_summary %>%
+  complete(Cell_line_1 = all_levels, Cell_line_2 = all_levels, fill = list(p_value = NA)) %>%
+  pivot_wider(names_from = Cell_line_2, values_from = p_value)
+
+# Fill diagonal with NA
+p_matrix_full <- p_matrix_full %>%
+  mutate(across(all_of(all_levels), ~ ifelse(Cell_line_1 == cur_column(), NA, .)))
+
+p_matrix_full
+
+p_matrix_long <- p_matrix_full %>%
+  pivot_longer(
+    cols = -Cell_line_1,
+    names_to = "Cell_line_2",
+    values_to = "p_value") %>%
+  # Optional: create a significance column
+  mutate(Significant = p_value < 0.05)
+
+
+all_levels <- unique(c(p_matrix_long$Cell_line_1, p_matrix_long$Cell_line_2))
+
+p_matrix_long <- p_matrix_long %>%
+  mutate(
+    Cell_line_1 = factor(Cell_line_1, levels = all_levels),
+    Cell_line_2 = factor(Cell_line_2, levels = all_levels)
+  )
+p_matrix_upper <- p_matrix_long %>%
+  filter(as.numeric(Cell_line_1) > as.numeric(Cell_line_2))
+
+cell_labels <- c( "PC (Sf1Ep)"   = "Sf1Ep (PC)","NC (no cell line)" = "No cell line (NC)",  "HEPG2"         = "HepG2",  "CAL_39"  = "CAL-39",  "SW954" = "SW954", "JAR"  = "JAR", "JEG_3" = "JEG-3","HEK_293"           = "HEK-293")
+
+Tukeys_pvalues<- ggplot(p_matrix_upper, aes(x = Cell_line_1, y = Cell_line_2, fill = Significant)) +
+  geom_tile(color = "black") +
+  geom_text(aes(label = signif(p_value, 2)), size = 4) +
+  scale_fill_manual(values = c("FALSE" = "aliceblue", "TRUE" = "dodgerblue3")) +
+  scale_x_discrete(labels = cell_labels) +
+scale_y_discrete(labels = cell_labels)+
+  theme_minimal() + xlab("Cell line 1") + ylab("Cell line 2")+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=0.5))#+ guides(fill= "none")
+
+Tukeys_pvalues
+
+```
+## Weekly Growth Analysis
+
+### Generate weekly growth figure
+Calculate summary statistics and visualise *T. pallidum* growth across serial passages for each cell line
+
+```{r}
+
+# create passage number variable for visualisation
+weekly_growth_long<- weekly_growth_long %>% mutate(passage = case_when( day == 1 ~ "0",
+                                                                        day == 7 ~ "1",
+                                                                        day == 14 ~ "2",
+                                                                        day == 21 ~ "3",
+                                                                        day == 28 ~ "4"))
+weekly_avg <- weekly_growth_long %>%
+  group_by(cell_line, passage) %>%
+  summarise(mean_value = mean(value, na.rm = TRUE),
+            se = sd(value, na.rm = TRUE) / sqrt(sum(!is.na(value))), .groups = "drop")
+
+# define labels for visualisation
+facet_labels <- c("HEPG2" = "HepG2","CAL_39" = "CAL-39","SW954" = "SW954","JAR" = "JAR","JEG_3" = "JEG-3",
+  "HEK_293" = "HEK-293","PC (Sf1Ep)" = "Sf1Ep (PC)","NC (no cell line)" = "No cell\nline (NC)")
+
+weekly_growth_plot <- ggplot() +
+  geom_boxplot(data = weekly_growth_long,
+    aes(x = factor(passage), y = value, fill = cell_line),
+    width = 0.6, alpha = 0.3, outlier.shape = NA) +
+  geom_jitter(data = weekly_growth_long,
+    aes(x = factor(passage), y = value, color = cell_line),
+    width = 0.15, size = 2, alpha = 0.9) +
+  geom_line(data = weekly_avg,
+    aes(x = factor(passage), y = mean_value, color = cell_line, group = 1),
+    size = 0.7) +
+  geom_point(data = weekly_avg,
+    aes(x = factor(passage), y = mean_value, color = cell_line),
+    size = 1.5) +
+  facet_wrap(~cell_line, nrow = 1, scales = "fixed",
+             labeller = labeller(cell_line = facet_labels))+
+      scale_color_manual(values = palette) +
+  scale_fill_manual(values = palette) +
+  #labs(x = "Passage number",y = expression(log[10]("Number of" ~ italic("T. pallidum") ~ "cells"))) +
+  labs(x = "Passage number", y = expression("Number of" ~ italic("T. pallidum") ~ "cells"))+
+  theme_classic() +
+  theme(strip.text = element_text(),
+    legend.position = "none",
+    panel.border = element_rect(color = "lightgray", fill = NA, size = 0.5),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks.y = element_line(color = "black"))+ guides(fill="none")+ guides(color="none")
+
+
+weekly_growth_plot
+
+
+```
+
+## Motility analysis
+Load motility measurements collected during the serial culture experiment.
+
+
+```{r}
+
+motility_data <- read.csv(here("Data", "motility_data.csv"))
+
+motility_data$cell_line<- factor( motility_data$cell_line, levels = c("PC (Sf1Ep)","CAL-39", "HEPG2","SW954","JAR","JEG-3","HEK-293", "NC (no cell line)"))
+
+#Convert week numbers into experimental days and standardise factor ordering.
+motility_data<- motility_data %>%
+  mutate(day = case_when(week == 1 ~ 7,
+                         week == 2 ~ 14,
+                         week == 3 ~ 21,
+                         week == 4 ~ 28),day = factor(day, levels = c(7, 14, 21, 28)))
+
+
+motility_plot <- ggplot(motility_data,
+       aes(x = day, y = motility, color = cell_line, group = cell_line)) +
+  geom_point(size = 3) +
+  geom_line(linewidth = 1) +
+  theme_classic(base_size = 14) +
+  labs(x = "Day", y = "Motility (%)") +
+  ylim(0, 100) +
+  scale_color_manual(
+    values = palette,
+    breaks = levels(motility_data$cell_line),  # keeps your factor order
+    labels = facet_labels[levels(motility_data$cell_line)],
+    name = "Cell line")
+
+
+
+motility_plot
+
+```
+
+### Statistical analysis of motility
+Evaluate whether motility differs among cell lines using a non-parametric approach.
+
+```{r}
+
+kruskal_motility<- kruskal.test(motility ~ cell_line, data = motility_data)
+
+
+#Identify which cell lines differ significantly in motility following a significant Kruskal-Wallis test.
+dunn_hoc_test<- dunn_test(motility_data, motility ~ cell_line, p.adjust.method = "BH", detailed = TRUE)
+
+```
+
+```{r}
+
+dunn_res <- dunn_hoc_test %>%
+  rename(signif = p.adj.signif) %>% 
+  mutate(group1 = factor(group1, levels = levels(motility_data$cell_line)),
+    group2 = factor(group2, levels = levels(motility_data$cell_line)))
+
+my_comparisons <- dunn_res %>%
+  transmute(comparison = purrr::map2(as.character(group1), as.character(group2), c)) %>%
+  pull(comparison)
+
+
+
+dunn_sig <- dunn_res %>%
+  filter(signif != "ns")  # keep only significant comparisons
+
+# create comparison list
+my_comparisons <- purrr::map2(as.character(dunn_sig$group1),
+                              as.character(dunn_sig$group2),
+                              c)
+
+# create annotation vector
+signif_labels <- dunn_sig$signif
+
+# y positions
+y_start <- max(motility_data$motility, na.rm = TRUE) + 10
+step <- 10
+y_positions <- seq(y_start, by = step, length.out = nrow(dunn_sig))
+
+
+
+boxplot_motility<- ggplot(motility_data, aes(x = cell_line, y = motility)) +
+  geom_boxplot(aes(fill = cell_line), width = 0.6, alpha = 0.6) +
+  geom_point(shape = 19, position = position_jitterdodge(jitter.width = 0.2),
+             aes(color = cell_line), show.legend = TRUE)+
+  geom_signif(comparisons = my_comparisons,
+    annotations = signif_labels,
+    y_position = y_positions,
+    tip_length = 0.03) +
+  scale_fill_manual(values = palette) +
+scale_color_manual(values = palette)+
+  theme_minimal(base_size = 14) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+ xlab(" ") + ylab("Motility (%)")+ 
+  labs(fill = "Cell lines")+ guides(color = FALSE)
+
+boxplot_motility
+
+```
+
+## Yield analysis
+Load *T. pallidum* fold-change data and mammalian cell division times.
+Assess the relationship between mammalian cell division time and *T. pallidum* yield.
+
+```{r}
+yield<- read.csv(here("Data/TP_yield_data.csv"))
+
+
+yield$cell_line<- factor( yield$cell_line, levels = c("Sf1Ep","CAL-39", "HEPG2","SW954","JAR","JEG-3","HEK-293"))
+
+cell_line<- as.factor(yield$cell_line)
+
+yield<- ggplot(yield, aes(x = division_time_h, y = log10(tp_fold_change))) +
+  geom_point(aes(color = factor(cell_line)), size = 4) +
+  geom_smooth(method = "lm", se = TRUE, alpha = 0.20, color = "gray30") +
+  theme_classic() +
+  scale_color_manual(values = palette)+
+  labs( x = "Mammalian cell division time (h)",
+    y = expression(log[10]~ FC(italic("T. pallidum")~"cells")))+
+  #labs(title=  expression(italic("Treponema") * " yield per cell division time"))+
+  guides(color =guide_legend(title="Cell line")) + guides(color= "none")
+
+yield
+
+```
+
+
+## Figure 1 assembly
+Combine panels into final Figure 1
+Assemble weekly growth, motility, and yield panels into the final publication figure.
+
+```{r}
+
+base_theme <- theme_classic(base_size = 18) +
+  theme(axis.title = element_text(size = 18),
+    axis.text  = element_text(size = 16),
+    plot.title = element_text(size = 18),
+    legend.title = element_text(size = 16),
+    legend.text  = element_text(size = 16))
+
+
+weekly_growth_plot <- weekly_growth_plot + base_theme +
+  theme(strip.text = element_text(),
+    legend.position = "none",
+    panel.border = element_rect(color = "lightgray", fill = NA, size = 0.5),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks.y = element_line(color = "black"))+ guides(fill="none")+ guides(color="none")
+motility_plot<- motility_plot + base_theme
+#Tukeys_pvalues<- Tukeys_pvalues + base_theme +theme(axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=0.5))
+yield<- yield + base_theme
+
+figure_1_combined<- (weekly_growth_plot) / (motility_plot + yield ) + plot_annotation(tag_levels = 'A') +
+  plot_layout(guides = 'collect')& theme(legend.position = 'bottom')
+
+
+figure_1_combined
+
+```
+

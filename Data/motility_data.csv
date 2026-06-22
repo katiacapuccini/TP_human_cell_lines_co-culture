@@ -1,0 +1,33 @@
+cell_line,week,motility
+CAL-39,1,70
+CAL-39,2,80
+CAL-39,3,80
+CAL-39,4,95
+HEK-293,1,50
+HEK-293,2,NA
+HEK-293,3,NA
+HEK-293,4,NA
+HEPG2,1,95
+HEPG2,2,90
+HEPG2,3,90
+HEPG2,4,95
+JAR,1,80
+JAR,2,70
+JAR,3,0
+JAR,4,NA
+JEG-3,1,70
+JEG-3,2,65
+JEG-3,3,30
+JEG-3,4,20
+NC (no cell line),1,60
+NC (no cell line),2,20
+NC (no cell line),3,20
+NC (no cell line),4,10
+PC (Sf1Ep),1,95
+PC (Sf1Ep),2,95
+PC (Sf1Ep),3,95
+PC (Sf1Ep),4,95
+SW954,1,90
+SW954,2,70
+SW954,3,30
+SW954,4,20

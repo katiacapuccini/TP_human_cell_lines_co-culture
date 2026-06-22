@@ -1,0 +1,132 @@
+---
+title: "Strain growth comparison"
+output: 
+  html_document:
+    toc: true
+date: "2026-06-22"
+---
+
+## Setup and Data loading
+
+```{r}
+library(tidyverse)
+library(here)
+
+
+# load of SS14 data
+ss14_raw <- tibble(
+  week = c(1,1, 2,2, 3,3),
+  tp_count = c(
+    1.40e7, 1.60e7,
+    1.40e7, 1.50e7,
+    2.00e7, 1.50e7))
+
+# compute mean + sd
+ss14_summary <- ss14_raw %>%
+  group_by(week) %>%
+  summarise(
+    mean = mean(tp_count),
+    sd = ifelse(n() > 1, sd(tp_count), NA_real_))
+
+
+# Load Nichols data
+nichols <- tibble(
+  week = c(1,2,3),
+  mean = c(1.00e7, 1.20e7, 1.80e7),
+  sd = NA_real_)
+
+
+#combine in a single dataset 
+
+ss14_summary$strain <- "SS14"
+nichols$strain <- "Nichols"
+
+df <- bind_rows(ss14_summary, nichols)
+```
+
+# Plot - Supplementary Figure 4
+plot difference in growth dinamics between the two strains
+
+```{r}
+strains_plot<- ggplot(df, aes(x = week, y = mean, color = strain, group = strain)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  scale_y_continuous(labels = scales::scientific_format())+
+  scale_color_manual(values = c("SS14" = "steelblue",
+                               "Nichols" = "firebrick")) +
+  scale_x_continuous(breaks = 1:4) +
+  labs( x = "Week", y = expression(~ italic ("T. pallidum") ~ "cell count"),
+    color = "Strain") +
+  theme_minimal(base_size = 14)
+
+strains_plot
+```
+
+
+
+
+
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(scales)
+
+# --- Add Week 0 inoculum ---
+baseline <- df %>%
+  distinct(strain) %>%
+  mutate(week = 0,
+    mean = 2.5e6,
+    sd = NA)
+
+df2 <- bind_rows(baseline, df)
+
+# --- Plot ---
+strains_plot_inoculum <- ggplot(df2, aes(x = week, y = mean, color = strain, group = strain)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+
+  geom_errorbar(
+    data = ss14_summary,
+    aes(ymin = mean - sd, ymax = mean + sd),
+    width = 0.1,
+    color = "steelblue"
+  ) +
+
+  scale_color_manual(values = c("SS14" = "steelblue",
+                               "Nichols" = "firebrick")) +
+
+  scale_x_continuous(breaks = 0:4) +
+
+  scale_y_continuous(labels = label_scientific()) +
+
+  labs(
+    x = "Week",
+    y = expression(~ italic("T. pallidum") ~ "cell count"),
+    color = "Strain"
+  ) +
+  theme_minimal(base_size = 14)
+
+
+strains_plot_inoculum
+```
+
+
+
+## Statistical analysis of strain growth dynamics
+
+A linear model was used to evaluate the effects of strain, time (week), and their interaction on log10-transformed *T. pallidum* cell counts. Model fit was assessed using ANOVA and summary statistics.
+```{r}
+
+library(lme4)
+
+df2 <- df2 %>%
+  mutate(log_mean = log10(mean))
+
+model <- lmer(log_mean ~ strain * week + (1 | strain), data = df2)
+
+anova(model)
+summary(model)
+
+
+```

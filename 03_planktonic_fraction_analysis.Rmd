@@ -1,0 +1,103 @@
+---
+title: "Planktonic fraction analysis"
+output: 
+  html_document:
+    toc: true
+date: "2026-06-22"
+---
+
+
+# Load and reshape data
+Load dataset and reshape from wide to long format to enable day-wise comparison of planktonic (floating) fraction between supporting and non-supporting conditions.
+
+```{r}
+
+library(tidyverse)
+library(ggplot2)
+library(here)
+
+df <- read.csv(here("Data/floating_attached.csv"))
+
+df_long <- df %>%
+  pivot_longer(
+    cols = starts_with("day_"),
+    names_to = "day",
+    values_to = "floating_fraction")
+
+```
+
+
+# Summary statistics
+Compute mean and standard deviation of planktonic fraction across supporting and non-supporting conditions for each time point.
+
+```{r}
+
+summary_stats <- df_long %>%
+  group_by(day, supporting) %>%
+  summarise(
+    mean_fraction = mean(floating_fraction, na.rm = TRUE),
+    sd_fraction = sd(floating_fraction, na.rm = TRUE),
+    .groups = "drop"  )
+
+
+```
+
+
+# Wilcoxon test per day
+Perform non-parametric Wilcoxon rank-sum tests comparing planktonic fraction between supporting and non-supporting conditions at each time point. P-values are adjusted for multiple testing using the Benjamini–Hochberg method.
+```{r}
+
+wilcox_per_day <- df_long %>%
+  group_by(day) %>%
+  summarise(
+    p_value = wilcox.test(floating_fraction ~ supporting)$p.value,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    p_adj = p.adjust(p_value, method = "BH"),
+    p_label = case_when(
+      p_adj < 0.001 ~ "p < 0.001",
+      p_adj < 0.01 ~ "p < 0.01",
+      p_adj < 0.05 ~ "p < 0.05",
+      TRUE ~ "ns" ))
+
+
+
+```
+
+
+# Plot - Supplementary Figure 3
+Visualise distribution of planktonic fraction across supporting and non-supporting conditions for each time point using boxplots and jittered raw data points.
+Annotate plot with multiple-testing corrected Wilcoxon p-values for each time point.
+```{R}
+p2 <- ggplot(df_long,
+             aes(x = supporting,
+                 y = floating_fraction,
+                 fill = supporting)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.6) +
+  geom_jitter(width = 0.1, size = 2, alpha = 0.8) +
+  facet_wrap(~ day, nrow = 1) +
+  scale_fill_manual(values = c("yes" = "black",
+                               "no" = "gray70")) +
+  labs(
+    x = "Supporting TP growth",
+    y = "Planktonic fraction of *T. pallidum* (%)"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none")
+
+wilcox_per_day <- wilcox_per_day %>%
+  mutate( p_label = ifelse(p_value < 0.001, "p < 0.001", paste0("p = ", round(p_value, 3))),
+    y.position = 0.95)
+
+
+p2_annotated <- p2 +
+  geom_text(
+    data = wilcox_per_day,
+    aes(x = 1.5, y = y.position, label = p_label),
+    inherit.aes = FALSE,
+    size = 4)
+
+
+p2_annotated
+```

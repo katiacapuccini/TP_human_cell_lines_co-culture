@@ -28,7 +28,7 @@ The analysis is organised into modular R Markdown scripts:
 - Calculation of means, standard errors, and scaled abundance
 - Initial visualisation of growth dynamics
 
-### `03_fraction_analysis.Rmd` --> contains code for Supplementary Figure 3
+### `03_planktonic_fraction_analysis.Rmd` --> contains code for Supplementary Figure 3
 - Comparison of attached vs planktonic fractions
 - Wilcoxon tests across time points
 - Statistical annotation of plots
